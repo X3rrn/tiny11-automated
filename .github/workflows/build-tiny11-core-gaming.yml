@@ -209,7 +209,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@main
         with:
           fetch-depth: 1
 
@@ -331,31 +331,12 @@ jobs:
           Write-Output "Tiny11-Report.ps1 parsed cleanly"
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@main
         with:
           python-version: '3.11'
 
       - name: Install Python dependencies
         run: pip install requests
-
-      - name: Discord - Build Started
-        continue-on-error: true
-        run: |
-          python scripts/discord_notify.py `
-            --webhook "$env:DISCORD_WEBHOOK" `
-            --type build-started `
-            --data (ConvertTo-Json @{
-              version = "${{ inputs.windows_version }}"
-              build_type = "Core-Gaming"
-              edition = "$env:EDITION_NAME"
-              preserve_winre = "${{ inputs.preserve_winre }}"
-              enable_dotnet35 = "${{ inputs.enable_dotnet35 }}"
-              gaming_profile = "core-gaming"
-              hags_mode = "${{ inputs.hags }}"
-            } -Compress)
-        env:
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_BUILDS }}
-        shell: pwsh
 
       - name: System information
         shell: pwsh
@@ -821,40 +802,6 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "ISO_SHA256=$sha256"
           Add-Content -Path $env:GITHUB_ENV -Value "ISO_MD5=$md5"
 
-      - name: Discord - Build Completed
-        if: success()
-        continue-on-error: true
-        run: |
-          $isoSize = if ($env:ISO_SIZE_GB) {
-            "$env:ISO_SIZE_GB GB"
-          } else {
-            $isoPath = Get-ChildItem -Path . -Filter "*.iso" -Recurse | Select-Object -First 1
-            if ($isoPath) { "{0:N2} GB" -f ($isoPath.Length / 1GB) } else { "Unknown" }
-          }
-
-          $elapsed = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$env:BUILD_START_UNIX
-          $duration = "{0}m {1}s" -f [math]::Floor($elapsed / 60), ($elapsed % 60)
-
-          python scripts/discord_notify.py `
-            --webhook "$env:DISCORD_WEBHOOK" `
-            --type build-completed `
-            --data (ConvertTo-Json @{
-              version = "${{ inputs.windows_version }}"
-              build_type = "Core-Gaming"
-              edition = "$env:EDITION_NAME"
-              duration = $duration
-              iso_size = $isoSize
-              download_url = "https://sourceforge.net/projects/tiny-11-releases/"
-              preserve_winre = "${{ inputs.preserve_winre }}"
-              enable_dotnet35 = "${{ inputs.enable_dotnet35 }}"
-              gaming_profile = "core-gaming"
-              hags_mode = "${{ inputs.hags }}"
-              windows_build = "$env:WINDOWS_BUILD_NUMBER"
-            } -Compress)
-        env:
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_BUILDS }}
-        shell: pwsh
-
       - name: Cleanup before upload
         shell: pwsh
         run: |
@@ -993,7 +940,7 @@ jobs:
 
       - name: Upload ISO as artifact (fallback)
         if: env.DO_UPLOAD != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@main
         with:
           name: ${{ env.ISO_NAME }}
           path: |
@@ -1007,7 +954,7 @@ jobs:
       - name: Upload gaming profile report
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@main
         with:
           name: gaming-profile-report-${{ github.run_id }}
           path: |
@@ -1017,7 +964,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@master
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: Tiny11 Core-Gaming Windows 11 ${{ github.event.inputs.windows_version }} - ${{ env.RELEASE_TAG }}
@@ -1135,68 +1082,3 @@ jobs:
 
           ## ⏱️ Build Time
           Completed at: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss UTC')
-
-          ---
-          Built by [kelexine](https://github.com/kelexine) | Original by [ntdevlabs](https://github.com/ntdevlabs)
-          "@
-
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
-
-      - name: Capture build error for Discord
-        if: failure()
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $logFile = Get-ChildItem -Path scripts -Filter "tiny11-core_*.log" -ErrorAction SilentlyContinue |
-                     Sort-Object LastWriteTime -Descending |
-                     Select-Object -First 1
-          if ($logFile) {
-            $errorLines = Select-String -Path $logFile.FullName -Pattern '\[ERROR\]' |
-                          Select-Object -Last 10 |
-                          ForEach-Object { $_.Line }
-            $errorSummary = if ($errorLines) {
-              $errorLines -join "`n"
-            } else {
-              (Get-Content $logFile.FullName -Tail 5) -join "`n"
-            }
-            Add-Content -Path $env:GITHUB_ENV -Value "BUILD_ERROR_SUMMARY<<EOF"
-            Add-Content -Path $env:GITHUB_ENV -Value $errorSummary
-            Add-Content -Path $env:GITHUB_ENV -Value "EOF"
-          } else {
-            Add-Content -Path $env:GITHUB_ENV -Value "BUILD_ERROR_SUMMARY=No builder log found — check step outputs above."
-          }
-
-      - name: Upload build log on failure
-        if: failure()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: tiny11-core-gaming-build-log-${{ github.run_id }}
-          path: scripts/tiny11-core_*.log
-          retention-days: 14
-          if-no-files-found: warn
-
-      - name: Discord - Build Failed
-        if: failure()
-        continue-on-error: true
-        run: |
-          $elapsed = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$env:BUILD_START_UNIX
-          $duration = "{0}m {1}s" -f [math]::Floor($elapsed / 60), ($elapsed % 60)
-
-          python scripts/discord_notify.py `
-            --webhook "$env:DISCORD_WEBHOOK" `
-            --type build-failed `
-            --data (ConvertTo-Json @{
-              version = "${{ inputs.windows_version }}"
-              build_type = "Core-Gaming"
-              edition = "$env:EDITION_NAME"
-              duration = $duration
-              error = $env:BUILD_ERROR_SUMMARY
-              logs_url = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-              gaming_profile = "core-gaming"
-              hags_mode = "${{ inputs.hags }}"
-              windows_build = "$env:WINDOWS_BUILD_NUMBER"
-            } -Compress)
-        env:
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_ERRORS }}
-        shell: pwsh
